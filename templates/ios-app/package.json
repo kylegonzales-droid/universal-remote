@@ -1,0 +1,21 @@
+{
+  "name": "my-remote-ios",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Your private remote as an iPhone app: native haptics and Face ID.",
+  "type": "module",
+  "scripts": {
+    "prep": "node -e \"require('fs').copyFileSync('../native-shell.js','www/native-shell.js')\""
+  },
+  "dependencies": {
+    "@aparajita/capacitor-biometric-auth": "10.0.0",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/haptics": "8.0.2",
+    "@capacitor/ios": "8.6.2",
+    "@capacitor/preferences": "7.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2"
+  }
+}

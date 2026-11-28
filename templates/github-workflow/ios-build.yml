@@ -1,0 +1,59 @@
+# Builds the My Remote iPhone app on a GitHub macOS machine (no Mac needed at home).
+# The result is an unsigned .ipa, kept as a run artifact; sign and install it from Windows with Sideloadly
+# and your Apple ID. Pass/fail is posted on the pull request.
+name: Remote iPhone app build
+# Pull requests only (not also on push): macOS minutes count 10x on a private repo, so one build per change.
+on:
+  pull_request:
+    paths: ['ios-app/**', 'native-shell.js', '.github/workflows/ios-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: ios-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install (lockfile, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Create the iOS project
+        run: |
+          npm run prep
+          npx cap add ios
+          bash scripts/ios-setup.sh
+          npx cap sync ios
+      - name: Build (unsigned)
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then TARGET=(-workspace ios/App/App.xcworkspace); else TARGET=(-project ios/App/App.xcodeproj); fi
+          xcodebuild "${TARGET[@]}" -scheme App -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          test -d build/Build/Products/Release-iphoneos/App.app
+          mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/App.app out/Payload/
+          (cd out && zip -qr MyRemote-unsigned.ipa Payload)
+          ls -la out/MyRemote-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyRemote-unsigned-ipa
+          path: ios-app/out/MyRemote-unsigned.ipa
+          retention-days: 30
+      - name: Report on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$RESULT" = "success" ]; then LINE="✅ iPhone app built. Download **MyRemote-unsigned-ipa** from the run's Artifacts, then install it with Sideloadly."; else LINE="❌ iPhone app build failed ($RESULT). See the run log."; fi
+          printf '## Remote iPhone app build · %s\n\n%s\n\nRun: %s\n' "${GITHUB_SHA:0:7}" "$LINE" "$RUN" > report.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file report.md
